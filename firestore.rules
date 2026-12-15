@@ -1,0 +1,57 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // User profiles
+    match /users/{userId} {
+      allow create: if request.auth != null
+                    && request.auth.uid == userId
+                    && request.resource.data.keys().hasOnly([
+                      'name',
+                      'email',
+                      'createdAt'
+                    ]);
+
+      allow read: if request.auth != null
+                  && request.auth.uid == userId;
+
+      allow update: if request.auth != null
+                    && request.auth.uid == userId
+                    && request.resource.data.diff(resource.data)
+                       .affectedKeys().hasOnly(['name']);
+
+      allow delete: if false;
+    }
+
+    // Quiz metadata
+    match /quizzes/{quizId} {
+      allow read, write: if false;
+    }
+
+    // Questions contain correct answers
+    match /questions/{questionId} {
+      allow read, write: if false;
+    }
+
+    // Quiz attempts contain sensitive answer information
+    match /attempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    // Quiz results
+    match /results/{resultId} {
+      allow read, write: if false;
+    }
+
+    // Question attempt history
+    match /questionHistory/{historyId} {
+      allow read, write: if false;
+    }
+
+    // Deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

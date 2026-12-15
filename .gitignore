@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+quiz-frontend/node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Firebase credentials
+serviceAccountKey.json
+service-account.json
+*-service-account*.json
+*-firebase-adminsdk-*.json
+
+# Firebase debug logs
+firebase-debug.log
+firebase-debug.*.log
+
+# Local development files
+.DS_Store
+Thumbs.db
