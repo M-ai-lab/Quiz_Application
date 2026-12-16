@@ -1,30 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft } from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  signOut,
+} from 'firebase/auth';
+import { auth } from './firebase';
+import {
+  Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft, History
+} from 'lucide-react';
 
 const API = 'http://localhost:5000/api';
 
 export default function App() {
   const [user, setUser] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('user'));
-      if (saved && typeof saved.id !== 'number') {
-        localStorage.clear();
-        return null;
-      }
-      return saved || null;
-    } catch {
-      localStorage.clear();
-      return null;
-    }
+    try { return JSON.parse(localStorage.getItem('user')) || null; }
+    catch { return null; }
   });
 
   const [screen, setScreen] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '', isLogin: true });
+  const [form, setForm] = useState({
+    name: '', email: '', password: '', isLogin: true
+  });
+
   const [quizzes, setQuizzes] = useState([]);
   const [topics, setTopics] = useState([]);
   const [selectedQuiz, setSelectedQuiz] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState('');
+
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentQ, setCurrentQ] = useState(0);
@@ -34,7 +38,9 @@ export default function App() {
   const [filterMode, setFilterMode] = useState('all');
   const [timeLeft, setTimeLeft] = useState(20);
   const [result, setResult] = useState(null);
+
   const [leaderboard, setLeaderboard] = useState([]);
+  const [historyList, setHistoryList] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const token = localStorage.getItem('token');
@@ -44,65 +50,103 @@ export default function App() {
     if (user) {
       axios
         .get(`${API}/dashboard`, authHeaders)
-        .then((res) => setQuizzes(res.data.quizzes))
-        .catch((err) => console.error('Dashboard error:', err));
+        .then(res => setQuizzes(res.data.quizzes))
+        .catch(err => console.error(err));
     }
   }, [user]);
 
   // Timer per question -> auto next when time runs out
   useEffect(() => {
     if (screen !== 'quiz' || questions.length === 0 || isSubmitting) return;
-
     if (timeLeft <= 0) {
       if (currentQ < questions.length - 1) {
-        setCurrentQ((p) => p + 1);
+        setCurrentQ(p => p + 1);
         setTimeLeft(activeQuiz?.duration_seconds || 20);
       } else {
         submitQuiz();
       }
       return;
     }
-
-    const t = setInterval(() => setTimeLeft((p) => p - 1), 1000);
+    const t = setInterval(() => setTimeLeft(p => p - 1), 1000);
     return () => clearInterval(t);
   }, [timeLeft, screen, currentQ, questions, isSubmitting]);
 
+  // ================= FIREBASE AUTH =================
   const handleAuth = async (e) => {
     e.preventDefault();
     try {
       if (form.isLogin) {
-        const { data } = await axios.post(`${API}/auth/login`, {
-          email: form.email,
-          password: form.password,
-        });
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        setUser(data.user);
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          form.email.trim(),
+          form.password
+        );
+        const idToken = await cred.user.getIdToken();
+
+        const { data: syncedUser } = await axios.post(
+          `${API}/auth/sync`,
+          { name: cred.user.displayName || form.email.split('@')[0] },
+          { headers: { Authorization: `Bearer ${idToken}` } }
+        );
+
+        const userObj = {
+          id: syncedUser.id,
+          uid: cred.user.uid,
+          name: syncedUser.name || cred.user.displayName || form.email.split('@')[0],
+          email: syncedUser.email || cred.user.email,
+          role: syncedUser.role,
+        };
+
+        localStorage.setItem('token', idToken);
+        localStorage.setItem('user', JSON.stringify(userObj));
+        setUser(userObj);
         setScreen('select');
       } else {
-        await axios.post(`${API}/auth/signup`, {
-          name: form.name,
-          email: form.email,
-          password: form.password,
-        });
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          form.email.trim(),
+          form.password
+        );
+        await updateProfile(cred.user, { displayName: form.name.trim() });
+
+        const idToken = await cred.user.getIdToken();
+        await axios.post(
+          `${API}/auth/sync`,
+          { name: form.name.trim() },
+          { headers: { Authorization: `Bearer ${idToken}` } }
+        );
+
         alert('Account created! Please login now.');
         setForm({ ...form, isLogin: true });
       }
     } catch (err) {
-      alert(err.response?.data?.error || 'Authentication failed');
+      console.error(err);
+      let msg = 'Invalid email or password';
+      if (err.code === 'auth/user-not-found') msg = 'User not found';
+      else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential')
+        msg = 'Wrong email or password';
+      else if (err.code === 'auth/email-already-in-use') msg = 'Email already registered';
+      else if (err.code === 'auth/invalid-email') msg = 'Invalid email format';
+      else if (err.code === 'auth/weak-password') msg = 'Password must be at least 6 characters';
+      else if (err.code === 'auth/operation-not-allowed') msg = 'Enable Email/Password in Firebase Console';
+      else if (err.response?.data?.error) msg = err.response.data.error;
+      alert(msg);
     }
   };
 
+  const handleLogout = async () => {
+    try { await signOut(auth); } catch {}
+    localStorage.clear();
+    setUser(null);
+    setScreen('login');
+  };
+
   const chooseQuiz = async (quiz) => {
-    try {
-      setSelectedQuiz(quiz);
-      const { data } = await axios.get(`${API}/topics/${quiz.category_id}`);
-      setTopics(data);
-      setSelectedTopic(data[0]?.name || '');
-      setScreen('topic');
-    } catch {
-      alert('Could not load topics');
-    }
+    setSelectedQuiz(quiz);
+    const { data } = await axios.get(`${API}/topics/${quiz.category_id}`);
+    setTopics(data);
+    setSelectedTopic(data[0]?.name || '');
+    setScreen('topic');
   };
 
   const startQuiz = async () => {
@@ -111,9 +155,7 @@ export default function App() {
         `${API}/quizzes/${selectedQuiz.id}?topic=${encodeURIComponent(selectedTopic)}`,
         authHeaders
       );
-      if (!data.questions?.length) {
-        return alert(`No questions found for ${selectedTopic}`);
-      }
+      if (!data.questions?.length) return alert(`No questions found for ${selectedTopic}`);
       setActiveQuiz(data.quiz);
       setQuestions(data.questions);
       setCurrentQ(0);
@@ -135,7 +177,7 @@ export default function App() {
     try {
       const { data } = await axios.post(
         `${API}/quizzes/${activeQuiz.id}/submit`,
-        { answers },
+        { answers, topic: selectedTopic },
         authHeaders
       );
       setResult(data);
@@ -151,6 +193,12 @@ export default function App() {
     const { data } = await axios.get(`${API}/leaderboard`);
     setLeaderboard(data);
     setScreen('leaderboard');
+  };
+
+  const loadHistory = async () => {
+    const { data } = await axios.get(`${API}/student/history`, authHeaders);
+    setHistoryList(data);
+    setScreen('history');
   };
 
   // ================= 1. LOGIN / SIGNUP =================
@@ -169,7 +217,7 @@ export default function App() {
                 placeholder="Full Name"
                 className="w-full border p-3 rounded-lg"
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onChange={e => setForm({ ...form, name: e.target.value })}
               />
             )}
             <input
@@ -178,7 +226,7 @@ export default function App() {
               placeholder="Email"
               className="w-full border p-3 rounded-lg"
               value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              onChange={e => setForm({ ...form, email: e.target.value })}
             />
             <input
               required
@@ -186,7 +234,7 @@ export default function App() {
               placeholder="Password"
               className="w-full border p-3 rounded-lg"
               value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              onChange={e => setForm({ ...form, password: e.target.value })}
             />
             <button className="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700">
               {form.isLogin ? 'Login' : 'Sign Up'}
@@ -209,8 +257,16 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-5xl mx-auto">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-2xl font-bold text-slate-800">Select Quiz Type, {user.name}</h1>
+            <h1 className="text-2xl font-bold text-slate-800">
+              Welcome, {user.name}
+            </h1>
             <div className="flex gap-4">
+              <button
+                onClick={loadHistory}
+                className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border font-medium"
+              >
+                <History size={16} /> My History
+              </button>
               <button
                 onClick={loadLeaderboard}
                 className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border font-medium"
@@ -218,11 +274,7 @@ export default function App() {
                 <Trophy size={16} /> Leaderboard
               </button>
               <button
-                onClick={() => {
-                  localStorage.clear();
-                  setUser(null);
-                  setScreen('login');
-                }}
+                onClick={handleLogout}
                 className="flex items-center gap-2 text-red-500 font-medium"
               >
                 <LogOut size={16} /> Logout
@@ -230,7 +282,7 @@ export default function App() {
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {quizzes.map((q) => (
+            {quizzes.map(q => (
               <div key={q.id} className="bg-white p-6 rounded-2xl shadow border border-slate-100">
                 <span className="text-xs font-bold text-blue-600 uppercase">{q.category_name}</span>
                 <h3 className="text-lg font-bold mt-1 mb-2 text-slate-800">{q.title}</h3>
@@ -251,7 +303,7 @@ export default function App() {
     );
   }
 
-  // ================= 3. SELECT TOPIC (with Back Arrow) =================
+  // ================= 3. SELECT TOPIC =================
   if (screen === 'topic') {
     return (
       <div className="min-h-screen bg-slate-50 p-8 flex items-center justify-center">
@@ -262,11 +314,10 @@ export default function App() {
           >
             <ArrowLeft size={18} /> Back to Quiz Types
           </button>
-
           <h2 className="text-2xl font-bold mb-1">{selectedQuiz?.title}</h2>
           <p className="text-slate-500 mb-6">Choose a Topic</p>
           <div className="flex flex-wrap gap-2 mb-8">
-            {topics.map((t) => (
+            {topics.map(t => (
               <button
                 key={t.id}
                 onClick={() => setSelectedTopic(t.name)}
@@ -315,23 +366,16 @@ export default function App() {
     };
 
     const handleFilterClick = (mode) => {
-      if (mode === filterMode) {
-        setFilterMode('all');
-        return;
-      }
+      if (mode === filterMode) return setFilterMode('all');
       setFilterMode(mode);
-      const idx = questions.findIndex((q) => {
+      const idx = questions.findIndex(q => {
         if (mode === 'bookmarked') return bookmarks[q.id];
         if (mode === 'unanswered') return !answers[q.id];
         if (mode === 'revision') return revision[q.id];
         return true;
       });
-      if (idx !== -1) {
-        setCurrentQ(idx);
-        setTimeLeft(activeQuiz?.duration_seconds || 20);
-      } else {
-        alert(`No ${mode} questions found.`);
-      }
+      if (idx !== -1) { setCurrentQ(idx); setTimeLeft(activeQuiz?.duration_seconds || 20); }
+      else alert(`No ${mode} questions found.`);
     };
 
     return (
@@ -369,7 +413,7 @@ export default function App() {
             </div>
 
             <div className="space-y-4">
-              {['A', 'B', 'C', 'D'].map((opt) => {
+              {['A', 'B', 'C', 'D'].map(opt => {
                 const selected = answers[currentQuestion.id] === opt;
                 return (
                   <button
@@ -399,27 +443,20 @@ export default function App() {
                 onClick={() => goToQuestion(0)}
                 disabled={currentQ === 0}
                 className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
-              >
-                First
-              </button>
+              >First</button>
               <button
                 onClick={() => goToQuestion(currentQ - 1)}
                 disabled={currentQ === 0}
                 className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
-              >
-                Back
-              </button>
+              >Back</button>
               {currentQ < questions.length - 1 ? (
                 <button
                   onClick={() => {
-                    const nextIdx =
-                      filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
+                    const nextIdx = filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
                     goToQuestion(nextIdx === -1 ? currentQ + 1 : nextIdx);
                   }}
                   className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg"
-                >
-                  Next
-                </button>
+                >Next</button>
               ) : (
                 <button
                   onClick={submitQuiz}
@@ -432,9 +469,7 @@ export default function App() {
               <button
                 onClick={() => goToQuestion(questions.length - 1)}
                 className="px-4 py-2 bg-slate-200 rounded-lg font-semibold"
-              >
-                Last
-              </button>
+              >Last</button>
             </div>
           </div>
 
@@ -455,7 +490,6 @@ export default function App() {
               >
                 View Bookmarked ({Object.values(bookmarks).filter(Boolean).length})
               </button>
-
               <button
                 onClick={() => handleFilterClick('unanswered')}
                 className={`w-full border py-2 rounded-full text-sm font-semibold ${
@@ -464,9 +498,8 @@ export default function App() {
                     : 'text-slate-700'
                 }`}
               >
-                View Un Answered ({questions.filter((q) => !answers[q.id]).length})
+                View Un Answered ({questions.filter(q => !answers[q.id]).length})
               </button>
-
               <button
                 onClick={() => setRevision({ ...revision, [currentQuestion.id]: !isRevision })}
                 className={`w-full border py-2 rounded-full text-sm font-semibold ${
@@ -475,7 +508,6 @@ export default function App() {
               >
                 {isRevision ? 'Saved for Revision ✓' : 'Save for Revision'}
               </button>
-
               {filterMode !== 'all' && (
                 <button
                   onClick={() => setFilterMode('all')}
@@ -484,14 +516,12 @@ export default function App() {
                   Clear Filter (Show All)
                 </button>
               )}
-
               <div className="flex flex-wrap gap-2 pt-2">
                 {questions.map((q, idx) => {
                   const dimmed =
                     (filterMode === 'bookmarked' && !bookmarks[q.id]) ||
                     (filterMode === 'unanswered' && answers[q.id]) ||
                     (filterMode === 'revision' && !revision[q.id]);
-
                   return (
                     <button
                       key={idx}
@@ -518,7 +548,7 @@ export default function App() {
     );
   }
 
-  // ================= 5. RESULT SCREEN (with Back Arrow) =================
+  // ================= 5. RESULT SCREEN =================
   if (screen === 'result' && result) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -534,9 +564,26 @@ export default function App() {
           <p className="text-5xl font-black text-center my-4 text-slate-800">
             {Math.round(result.percentage)}%
           </p>
+
+          <div className="flex justify-around mb-4 text-center">
+            <div>
+              <p className="text-xs text-slate-500">CORRECT</p>
+              <p className="text-xl font-bold text-emerald-600">{result.correct}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">WRONG</p>
+              <p className="text-xl font-bold text-rose-600">{result.wrong}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">UNANSWERED</p>
+              <p className="text-xl font-bold text-slate-600">{result.unanswered}</p>
+            </div>
+          </div>
+
           <p className="text-center text-slate-600 mb-6">
             Score: {result.score} / {result.total}
           </p>
+
           <div className="space-y-2 mb-6 max-h-60 overflow-y-auto">
             {result.review?.map((r, i) => (
               <div
@@ -566,7 +613,41 @@ export default function App() {
     );
   }
 
-  // ================= 6. LEADERBOARD (with Back Arrow) =================
+  // ================= 6. STUDENT HISTORY =================
+  if (screen === 'history') {
+    return (
+      <div className="min-h-screen bg-slate-50 p-8">
+        <div className="max-w-4xl mx-auto bg-white p-6 rounded-2xl shadow">
+          <button
+            onClick={() => setScreen('select')}
+            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
+          >
+            <ArrowLeft size={18} /> Back to Quiz Types
+          </button>
+          <h2 className="text-xl font-bold mb-6">📜 My Quiz History</h2>
+          {historyList.length === 0 && (
+            <p className="text-slate-500">No attempts yet.</p>
+          )}
+          {historyList.map(h => (
+            <div key={h.id} className="border-b py-3 flex justify-between items-center text-sm">
+              <div>
+                <p className="font-semibold">{h.quiz_title} — {h.topic_name || 'All'}</p>
+                <p className="text-slate-500">
+                  Correct: {h.correct_count}, Wrong: {h.wrong_count}, Unanswered: {h.unanswered_count}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="font-bold text-indigo-600">{Math.round(h.percentage)}%</p>
+                <p className="text-xs text-slate-400">{h.score}/{h.total_questions}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ================= 7. LEADERBOARD =================
   if (screen === 'leaderboard') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -577,20 +658,10 @@ export default function App() {
           >
             <ArrowLeft size={18} /> Back to Quiz Types
           </button>
-          <div className="flex justify-between mb-6">
-            <h2 className="text-xl font-bold">🏆 Leaderboard</h2>
-            <button
-              onClick={() => setScreen('select')}
-              className="text-blue-600 font-semibold"
-            >
-              Back
-            </button>
-          </div>
+          <h2 className="text-xl font-bold mb-6">🏆 Leaderboard</h2>
           {leaderboard.map((r, i) => (
             <div key={i} className="flex justify-between p-3 border-b">
-              <span>
-                #{i + 1} {r.name} — {r.quiz_title}
-              </span>
+              <span>#{i + 1} {r.name} — {r.quiz_title}</span>
               <b>{Math.round(r.percentage)}%</b>
             </div>
           ))}
