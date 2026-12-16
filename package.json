@@ -1,5 +1,12 @@
 {
+  "name": "ssm-quiz-root",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "concurrently \"npm run backend\" \"npm run frontend\"",
+    "backend": "cd backend && node server.js",
+    "frontend": "cd frontend && npm run dev"
+  },
   "dependencies": {
-    "firebase": "^13.5.1"
+    "concurrently": "^9.0.0"
   }
 }
