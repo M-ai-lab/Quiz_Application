@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Trophy, LogOut, CheckCircle, XCircle, Bookmark } from 'lucide-react';
+import { Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft } from 'lucide-react';
 
 const API = 'http://localhost:5000/api';
 
@@ -153,6 +153,7 @@ export default function App() {
     setScreen('leaderboard');
   };
 
+  // ================= 1. LOGIN / SIGNUP =================
   if (!user || screen === 'login') {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -202,6 +203,7 @@ export default function App() {
     );
   }
 
+  // ================= 2. SELECT QUIZ TYPE =================
   if (screen === 'select') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -249,10 +251,18 @@ export default function App() {
     );
   }
 
+  // ================= 3. SELECT TOPIC (with Back Arrow) =================
   if (screen === 'topic') {
     return (
       <div className="min-h-screen bg-slate-50 p-8 flex items-center justify-center">
         <div className="bg-white p-8 rounded-2xl shadow max-w-xl w-full">
+          <button
+            onClick={() => setScreen('select')}
+            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-6"
+          >
+            <ArrowLeft size={18} /> Back to Quiz Types
+          </button>
+
           <h2 className="text-2xl font-bold mb-1">{selectedQuiz?.title}</h2>
           <p className="text-slate-500 mb-6">Choose a Topic</p>
           <div className="flex flex-wrap gap-2 mb-8">
@@ -279,6 +289,7 @@ export default function App() {
     );
   }
 
+  // ================= 4. QUIZ SCREEN =================
   if (screen === 'quiz' && questions.length > 0) {
     const currentQuestion = questions[currentQ];
     const isBookmarked = !!bookmarks[currentQuestion.id];
@@ -327,6 +338,13 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 p-6">
         <div className="max-w-6xl mx-auto flex gap-6">
           <div className="flex-1 bg-white p-8 rounded-2xl shadow border border-slate-100">
+            <button
+              onClick={() => setScreen('topic')}
+              className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 text-sm font-medium mb-4"
+            >
+              <ArrowLeft size={16} /> Back to Topics
+            </button>
+
             <div className="flex justify-between items-center mb-6">
               <div className="inline-block bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 rounded-full">
                 Question: {currentQ + 1} / {questions.length}
@@ -500,10 +518,18 @@ export default function App() {
     );
   }
 
+  // ================= 5. RESULT SCREEN (with Back Arrow) =================
   if (screen === 'result' && result) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
         <div className="bg-white max-w-lg w-full p-8 rounded-3xl shadow-xl">
+          <button
+            onClick={() => setScreen('select')}
+            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
+          >
+            <ArrowLeft size={18} /> Back to Quiz List
+          </button>
+
           <h2 className="text-3xl font-extrabold text-purple-700 text-center">Good Job!</h2>
           <p className="text-5xl font-black text-center my-4 text-slate-800">
             {Math.round(result.percentage)}%
@@ -540,13 +566,23 @@ export default function App() {
     );
   }
 
+  // ================= 6. LEADERBOARD (with Back Arrow) =================
   if (screen === 'leaderboard') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-3xl mx-auto bg-white p-6 rounded-2xl shadow">
+          <button
+            onClick={() => setScreen('select')}
+            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
+          >
+            <ArrowLeft size={18} /> Back to Quiz Types
+          </button>
           <div className="flex justify-between mb-6">
             <h2 className="text-xl font-bold">🏆 Leaderboard</h2>
-            <button onClick={() => setScreen('select')} className="text-blue-600 font-semibold">
+            <button
+              onClick={() => setScreen('select')}
+              className="text-blue-600 font-semibold"
+            >
               Back
             </button>
           </div>
