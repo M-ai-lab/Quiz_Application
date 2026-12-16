@@ -2,7 +2,6 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const axios = require('axios');
 const pool = require('./db');
 require('dotenv').config();
 
@@ -12,7 +11,7 @@ app.use(express.json());
 
 const SECRET = process.env.JWT_SECRET || 'mysecret';
 
-// ================= AUTH MIDDLEWARE =================
+// ================= MIDDLEWARE =================
 const authenticate = (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
@@ -20,21 +19,26 @@ const authenticate = (req, res, next) => {
     req.user = jwt.verify(token, SECRET);
     next();
   } catch {
-    return res.status(401).json({ error: 'Invalid token' });
+    res.status(401).json({ error: 'Invalid token' });
   }
 };
 
-// ================= 1. REAL AUTHENTICATION =================
+const isAdmin = (req, res, next) => {
+  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Admin access only' });
+  next();
+};
+
+// ================= 1. AUTH =================
 app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, role } = req.body;
     const hash = await bcrypt.hash(password, 10);
     const r = await pool.query(
-      'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email, role',
-      [name, email, hash]
+      'INSERT INTO users (name, email, password_hash, role) VALUES ($1,$2,$3,$4) RETURNING id,name,email,role',
+      [name, email, hash, role || 'student']
     );
     res.json(r.rows[0]);
-  } catch (err) {
+  } catch {
     res.status(400).json({ error: 'Email already exists' });
   }
 });
@@ -60,117 +64,138 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // ================= 2. DASHBOARD =================
-app.get('/api/dashboard', async (req, res) => {
+app.get('/api/dashboard', async (_, res) => {
   try {
-    const categories = await pool.query('SELECT * FROM categories');
     const quizzes = await pool.query(`
       SELECT q.*, c.name AS category_name
       FROM quizzes q
       JOIN categories c ON q.category_id = c.id
       ORDER BY q.id
     `);
-    const quizzesWithCount = quizzes.rows.map((q) => ({
-      ...q,
-      question_count: 10,
-      duration_seconds: q.duration_seconds || 20,
-    }));
-    res.json({ categories: categories.rows, quizzes: quizzesWithCount });
+    res.json({
+      quizzes: quizzes.rows.map((q) => ({
+        ...q,
+        question_count: 10,
+        duration_seconds: q.duration_seconds || 20,
+      })),
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// ================= 3. ONLINE QUESTION FETCH =================
-// Map quiz_id -> Open Trivia DB category ID
-// 18 = Science: Computers, 19 = Science: Mathematics, 9 = General Knowledge
-const categoryMap = {
-  1: 18, // Java -> Computers
-  2: 18, // Python -> Computers
-  3: 18, // JavaScript -> Computers
-  4: 19, // Aptitude -> Mathematics
-  5: 18, // HTML -> Computers
-  6: 18, // CSS -> Computers
-};
-
-const decodeHTML = (str = '') =>
-  str
-    .replace(/&quot;/g, '"')
-    .replace(/&#039;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&eacute;/g, 'é')
-    .replace(/&rsquo;/g, "'")
-    .replace(/&ldquo;/g, '"')
-    .replace(/&rdquo;/g, '"');
-
-app.get('/api/quizzes/:id', authenticate, async (req, res) => {
+// ================= 3. TOPICS BY CATEGORY =================
+app.get('/api/topics/:categoryId', async (req, res) => {
   try {
-    const quizId = Number(req.params.id);
-    const quiz = await pool.query('SELECT * FROM quizzes WHERE id=$1', [quizId]);
-    const opentdbCat = categoryMap[quizId] || 18;
-
-    const response = await axios.get(
-      `https://opentdb.com/api.php?amount=10&category=${opentdbCat}&type=multiple`
+    const r = await pool.query(
+      'SELECT * FROM topics WHERE category_id=$1 ORDER BY id',
+      [req.params.categoryId]
     );
-
-    const rawQuestions = response.data.results || [];
-
-    if (rawQuestions.length === 0) {
-      return res.status(502).json({ error: 'Online API returned no questions. Try again.' });
-    }
-
-    const questions = rawQuestions.map((item, idx) => {
-      const options = [...item.incorrect_answers];
-      const correctIndex = Math.floor(Math.random() * 4);
-      options.splice(correctIndex, 0, item.correct_answer);
-      const letters = ['A', 'B', 'C', 'D'];
-
-      return {
-        id: idx + 1,
-        question_text: decodeHTML(item.question),
-        option_a: decodeHTML(options[0]),
-        option_b: decodeHTML(options[1]),
-        option_c: decodeHTML(options[2]),
-        option_d: decodeHTML(options[3]),
-        correct_option: letters[correctIndex],
-      };
-    });
-
-    res.json({ quiz: quiz.rows[0], questions });
+    res.json(r.rows);
   } catch (err) {
-    console.error('TRIVIA FETCH ERROR:', err.message);
-    res.status(500).json({ error: 'Failed to fetch questions from online API' });
+    res.status(500).json({ error: err.message });
   }
 });
 
-// ================= 4. SUBMIT QUIZ =================
+// ================= 4. FETCH 10 RANDOM QUESTIONS FROM DB =================
+app.get('/api/quizzes/:id', authenticate, async (req, res) => {
+  try {
+    const quizId = Number(req.params.id);
+    const { topic, difficulty } = req.query;
+
+    const quizRes = await pool.query('SELECT * FROM quizzes WHERE id=$1', [quizId]);
+    const quiz = quizRes.rows[0];
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+
+    let topicId = null;
+    if (topic && topic !== 'All') {
+      const tRes = await pool.query(
+        'SELECT id FROM topics WHERE category_id=$1 AND name=$2',
+        [quiz.category_id, topic]
+      );
+      if (tRes.rows[0]) topicId = tRes.rows[0].id;
+    }
+
+    let qRes;
+    if (topicId && difficulty && difficulty !== 'All') {
+      qRes = await pool.query(
+        `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option
+         FROM questions
+         WHERE quiz_id=$1 AND topic_id=$2 AND difficulty=$3
+         ORDER BY RANDOM() LIMIT 10`,
+        [quizId, topicId, difficulty]
+      );
+    } else if (topicId) {
+      qRes = await pool.query(
+        `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option
+         FROM questions
+         WHERE quiz_id=$1 AND topic_id=$2
+         ORDER BY RANDOM() LIMIT 10`,
+        [quizId, topicId]
+      );
+    } else {
+      qRes = await pool.query(
+        `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option
+         FROM questions
+         WHERE quiz_id=$1
+         ORDER BY RANDOM() LIMIT 10`,
+        [quizId]
+      );
+    }
+
+    if (qRes.rows.length === 0) {
+      return res.status(404).json({
+        error: `No questions found for ${topic} (${difficulty})`,
+      });
+    }
+
+    res.json({
+      quiz: { ...quiz, duration_seconds: quiz.duration_seconds || 20 },
+      questions: qRes.rows,
+    });
+  } catch (err) {
+    console.error('FETCH ERROR:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ================= 5. SUBMIT QUIZ (DB EVALUATION) =================
 app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
   try {
-    const { answers = {}, questions = [] } = req.body;
+    const { answers = {} } = req.body;
     const userId = req.user.id;
+
+    const questionIds = Object.keys(answers).map(Number).filter(Boolean);
+    if (questionIds.length === 0) {
+      return res.status(400).json({ error: 'No answers submitted' });
+    }
+
+    const qRes = await pool.query(
+      'SELECT id, correct_option FROM questions WHERE id = ANY($1::int[])',
+      [questionIds]
+    );
 
     let score = 0;
     const review = [];
 
-    questions.forEach((q) => {
-      const userAnswer = answers[q.id] || null;
-      const isCorrect = userAnswer === q.correct_option;
-      if (isCorrect) score++;
+    qRes.rows.forEach((q) => {
+      const ua = answers[q.id] || null;
+      const ok = ua === q.correct_option;
+      if (ok) score++;
       review.push({
         questionId: q.id,
-        userAnswer,
+        userAnswer: ua,
         correctAnswer: q.correct_option,
-        isCorrect,
+        isCorrect: ok,
       });
     });
 
-    const total = questions.length || 10;
+    const total = qRes.rows.length;
     const percentage = total ? ((score / total) * 100).toFixed(2) : 0;
 
     const attempt = await pool.query(
-      `INSERT INTO attempts (user_id, quiz_id, score, total_questions, percentage)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      `INSERT INTO attempts (user_id,quiz_id,score,total_questions,percentage)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
       [userId, req.params.id, score, total, percentage]
     );
 
@@ -181,8 +206,8 @@ app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
   }
 });
 
-// ================= 5. LEADERBOARD =================
-app.get('/api/leaderboard', async (req, res) => {
+// ================= 6. LEADERBOARD =================
+app.get('/api/leaderboard', async (_, res) => {
   try {
     const r = await pool.query(`
       SELECT a.id, u.name, q.title AS quiz_title,
@@ -190,10 +215,37 @@ app.get('/api/leaderboard', async (req, res) => {
       FROM attempts a
       JOIN users u ON a.user_id=u.id
       JOIN quizzes q ON a.quiz_id=q.id
-      ORDER BY a.percentage DESC
-      LIMIT 20
+      ORDER BY a.percentage DESC LIMIT 20
     `);
     res.json(r.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ================= 7. ADMIN BULK UPLOAD =================
+app.post('/api/admin/questions/bulk', authenticate, isAdmin, async (req, res) => {
+  try {
+    const { questions } = req.body;
+    for (const q of questions) {
+      await pool.query(
+        `INSERT INTO questions
+         (quiz_id, topic_id, difficulty, question_text, option_a, option_b, option_c, option_d, correct_option)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [
+          q.quiz_id,
+          q.topic_id,
+          q.difficulty,
+          q.question_text,
+          q.option_a,
+          q.option_b,
+          q.option_c,
+          q.option_d,
+          q.correct_option,
+        ]
+      );
+    }
+    res.json({ message: `${questions.length} questions uploaded` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

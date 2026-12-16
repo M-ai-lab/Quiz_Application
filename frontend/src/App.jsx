@@ -21,7 +21,13 @@ export default function App() {
 
   const [screen, setScreen] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '', isLogin: true });
+
   const [quizzes, setQuizzes] = useState([]);
+  const [topics, setTopics] = useState([]);
+  const [selectedQuiz, setSelectedQuiz] = useState(null);
+  const [selectedTopic, setSelectedTopic] = useState('');
+  const [selectedDifficulty, setSelectedDifficulty] = useState('Medium');
+
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentQ, setCurrentQ] = useState(0);
@@ -46,7 +52,7 @@ export default function App() {
     }
   }, [user]);
 
-  // Timer per question -> auto next when time runs out
+  // Auto-next timer
   useEffect(() => {
     if (screen !== 'quiz' || questions.length === 0 || isSubmitting) return;
 
@@ -90,10 +96,32 @@ export default function App() {
     }
   };
 
-  const startQuiz = async (quiz) => {
+  // Choose quiz type -> fetch topics
+  const chooseQuiz = async (quiz) => {
     try {
-      const { data } = await axios.get(`${API}/quizzes/${quiz.id}`, authHeaders);
-      if (!data.questions?.length) return alert('No questions in this quiz.');
+      setSelectedQuiz(quiz);
+      const { data } = await axios.get(`${API}/topics/${quiz.category_id}`);
+      setTopics(data);
+      setSelectedTopic(data[0]?.name || '');
+      setSelectedDifficulty('Medium');
+      setScreen('topic');
+    } catch {
+      alert('Could not load topics');
+    }
+  };
+
+  // Fetch 10 random DB questions for chosen topic + difficulty
+  const startQuiz = async () => {
+    try {
+      const { data } = await axios.get(
+        `${API}/quizzes/${selectedQuiz.id}?topic=${encodeURIComponent(
+          selectedTopic
+        )}&difficulty=${encodeURIComponent(selectedDifficulty)}`,
+        authHeaders
+      );
+      if (!data.questions?.length) {
+        return alert(`No questions found for ${selectedTopic} (${selectedDifficulty})`);
+      }
       setActiveQuiz(data.quiz);
       setQuestions(data.questions);
       setCurrentQ(0);
@@ -115,7 +143,7 @@ export default function App() {
     try {
       const { data } = await axios.post(
         `${API}/quizzes/${activeQuiz.id}/submit`,
-        { answers, questions }, // <-- send questions for online scoring
+        { answers },
         authHeaders
       );
       setResult(data);
@@ -133,6 +161,7 @@ export default function App() {
     setScreen('leaderboard');
   };
 
+  // ================= 1. LOGIN / SIGNUP =================
   if (!user || screen === 'login') {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -143,53 +172,93 @@ export default function App() {
           </p>
           <form onSubmit={handleAuth} className="space-y-4">
             {!form.isLogin && (
-              <input required placeholder="Full Name" className="w-full border p-3 rounded-lg"
-                value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <input
+                required
+                placeholder="Full Name"
+                className="w-full border p-3 rounded-lg"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
             )}
-            <input required type="email" placeholder="Email" className="w-full border p-3 rounded-lg"
-              value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <input required type="password" placeholder="Password" className="w-full border p-3 rounded-lg"
-              value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            <input
+              required
+              type="email"
+              placeholder="Email"
+              className="w-full border p-3 rounded-lg"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+            />
+            <input
+              required
+              type="password"
+              placeholder="Password"
+              className="w-full border p-3 rounded-lg"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+            />
             <button className="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700">
               {form.isLogin ? 'Login' : 'Sign Up'}
             </button>
           </form>
-          <p className="text-center text-sm mt-4 cursor-pointer text-slate-600"
-            onClick={() => setForm({ ...form, isLogin: !form.isLogin })}>
-            {form.isLogin ? "Don't have an account? Sign up" : 'Already have an account? Login'}
+          <p
+            className="text-center text-sm mt-4 cursor-pointer text-slate-600"
+            onClick={() => setForm({ ...form, isLogin: !form.isLogin })}
+          >
+            {form.isLogin
+              ? "Don't have an account? Sign up"
+              : 'Already have an account? Login'}
           </p>
         </div>
       </div>
     );
   }
 
+  // ================= 2. SELECT QUIZ TYPE =================
   if (screen === 'select') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-5xl mx-auto">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-2xl font-bold text-slate-800">Select Quiz Type, {user.name}</h1>
+            <h1 className="text-2xl font-bold text-slate-800">
+              Select Quiz Type, {user.name}
+            </h1>
             <div className="flex gap-4">
-              <button onClick={loadLeaderboard} className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border font-medium">
+              <button
+                onClick={loadLeaderboard}
+                className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border font-medium"
+              >
                 <Trophy size={16} /> Leaderboard
               </button>
-              <button onClick={() => { localStorage.clear(); setUser(null); setScreen('login'); }}
-                className="flex items-center gap-2 text-red-500 font-medium">
+              <button
+                onClick={() => {
+                  localStorage.clear();
+                  setUser(null);
+                  setScreen('login');
+                }}
+                className="flex items-center gap-2 text-red-500 font-medium"
+              >
                 <LogOut size={16} /> Logout
               </button>
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {quizzes.map((q) => (
-              <div key={q.id} className="bg-white p-6 rounded-2xl shadow border border-slate-100">
-                <span className="text-xs font-bold text-blue-600 uppercase">{q.category_name}</span>
+              <div
+                key={q.id}
+                className="bg-white p-6 rounded-2xl shadow border border-slate-100"
+              >
+                <span className="text-xs font-bold text-blue-600 uppercase">
+                  {q.category_name}
+                </span>
                 <h3 className="text-lg font-bold mt-1 mb-2 text-slate-800">{q.title}</h3>
                 <p className="text-sm text-slate-500 mb-4">
-                  {q.question_count} Questions • ⏱ {q.duration_seconds || 20}s per question
+                  10 Questions • ⏱ {q.duration_seconds || 20}s per question
                 </p>
-                <button onClick={() => startQuiz(q)}
-                  className="w-full bg-[#1e6091] text-white py-2.5 rounded-xl font-semibold hover:bg-blue-800">
-                  Start Quiz
+                <button
+                  onClick={() => chooseQuiz(q)}
+                  className="w-full bg-[#1e6091] text-white py-2.5 rounded-xl font-semibold hover:bg-blue-800"
+                >
+                  Select Quiz
                 </button>
               </div>
             ))}
@@ -199,7 +268,56 @@ export default function App() {
     );
   }
 
-  // ============== QUIZ SCREEN ==============
+  // ================= 3. SELECT TOPIC & DIFFICULTY =================
+  if (screen === 'topic') {
+    return (
+      <div className="min-h-screen bg-slate-50 p-8 flex items-center justify-center">
+        <div className="bg-white p-8 rounded-2xl shadow max-w-xl w-full">
+          <h2 className="text-2xl font-bold mb-1">{selectedQuiz?.title}</h2>
+          <p className="text-slate-500 mb-6">Choose Topic & Difficulty</p>
+
+          <label className="block font-semibold mb-2">Topic</label>
+          <div className="flex flex-wrap gap-2 mb-6">
+            {topics.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setSelectedTopic(t.name)}
+                className={`px-4 py-2 rounded-full border font-medium ${
+                  selectedTopic === t.name ? 'bg-indigo-600 text-white' : 'bg-white'
+                }`}
+              >
+                {t.name}
+              </button>
+            ))}
+          </div>
+
+          <label className="block font-semibold mb-2">Difficulty</label>
+          <div className="flex gap-3 mb-8">
+            {['Easy', 'Medium', 'Hard'].map((d) => (
+              <button
+                key={d}
+                onClick={() => setSelectedDifficulty(d)}
+                className={`px-5 py-2 rounded-xl border font-semibold ${
+                  selectedDifficulty === d ? 'bg-emerald-600 text-white' : 'bg-white'
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={startQuiz}
+            className="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold"
+          >
+            Start Quiz ({selectedTopic} — {selectedDifficulty})
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ================= 4. QUIZ SCREEN =================
   if (screen === 'quiz' && questions.length > 0) {
     const currentQuestion = questions[currentQ];
     const isBookmarked = !!bookmarks[currentQuestion.id];
@@ -260,9 +378,13 @@ export default function App() {
             </div>
 
             <div className="flex justify-between items-start gap-4 mb-8">
-              <h2 className="text-2xl font-bold text-slate-800">{currentQuestion.question_text}</h2>
+              <h2 className="text-2xl font-bold text-slate-800">
+                {currentQuestion.question_text}
+              </h2>
               <button
-                onClick={() => setBookmarks({ ...bookmarks, [currentQuestion.id]: !isBookmarked })}
+                onClick={() =>
+                  setBookmarks({ ...bookmarks, [currentQuestion.id]: !isBookmarked })
+                }
                 className={`p-2.5 rounded-full ${
                   isBookmarked ? 'bg-amber-100 text-amber-600' : 'bg-indigo-600 text-white'
                 }`}
@@ -275,16 +397,26 @@ export default function App() {
               {['A', 'B', 'C', 'D'].map((opt) => {
                 const selected = answers[currentQuestion.id] === opt;
                 return (
-                  <button key={opt}
-                    onClick={() => setAnswers({ ...answers, [currentQuestion.id]: opt })}
+                  <button
+                    key={opt}
+                    onClick={() =>
+                      setAnswers({ ...answers, [currentQuestion.id]: opt })
+                    }
                     className={`w-full p-4 rounded-xl text-left font-medium flex items-center gap-4 border transition ${
                       selected
                         ? 'bg-indigo-600 text-white border-indigo-600'
                         : 'bg-white text-slate-800 border-slate-200 hover:bg-slate-50'
-                    }`}>
-                    <span className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold ${
-                      selected ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-700'
-                    }`}>{opt}</span>
+                    }`}
+                  >
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold ${
+                        selected
+                          ? 'bg-white text-indigo-700'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {opt}
+                    </span>
                     {currentQuestion[`option_${opt.toLowerCase()}`]}
                   </button>
                 );
@@ -292,29 +424,48 @@ export default function App() {
             </div>
 
             <div className="flex gap-3 mt-8">
-              <button onClick={() => goToQuestion(0)} disabled={currentQ === 0}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40">First</button>
-              <button onClick={() => goToQuestion(currentQ - 1)} disabled={currentQ === 0}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40">Back</button>
+              <button
+                onClick={() => goToQuestion(0)}
+                disabled={currentQ === 0}
+                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
+              >
+                First
+              </button>
+              <button
+                onClick={() => goToQuestion(currentQ - 1)}
+                disabled={currentQ === 0}
+                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
+              >
+                Back
+              </button>
 
               {currentQ < questions.length - 1 ? (
                 <button
                   onClick={() => {
-                    const nextIdx = filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
+                    const nextIdx =
+                      filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
                     goToQuestion(nextIdx === -1 ? currentQ + 1 : nextIdx);
                   }}
-                  className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg">
+                  className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg"
+                >
                   Next
                 </button>
               ) : (
-                <button onClick={submitQuiz} disabled={isSubmitting}
-                  className="px-5 py-2 bg-emerald-600 text-white font-bold rounded-lg">
+                <button
+                  onClick={submitQuiz}
+                  disabled={isSubmitting}
+                  className="px-5 py-2 bg-emerald-600 text-white font-bold rounded-lg"
+                >
                   {isSubmitting ? 'Submitting...' : 'Submit Quiz'}
                 </button>
               )}
 
-              <button onClick={() => goToQuestion(questions.length - 1)}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold">Last</button>
+              <button
+                onClick={() => goToQuestion(questions.length - 1)}
+                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold"
+              >
+                Last
+              </button>
             </div>
           </div>
 
@@ -330,8 +481,11 @@ export default function App() {
               <button
                 onClick={() => handleFilterClick('bookmarked')}
                 className={`w-full py-2 rounded-full text-sm font-semibold ${
-                  filterMode === 'bookmarked' ? 'bg-amber-500 text-white' : 'bg-indigo-600 text-white'
-                }`}>
+                  filterMode === 'bookmarked'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-indigo-600 text-white'
+                }`}
+              >
                 View Bookmarked ({Object.values(bookmarks).filter(Boolean).length})
               </button>
 
@@ -341,20 +495,29 @@ export default function App() {
                   filterMode === 'unanswered'
                     ? 'bg-indigo-100 border-indigo-600 text-indigo-700'
                     : 'text-slate-700'
-                }`}>
-                View Un Answered ({questions.filter(q => !answers[q.id]).length})
+                }`}
+              >
+                View Un Answered ({questions.filter((q) => !answers[q.id]).length})
               </button>
 
               <button
-                onClick={() => setRevision({ ...revision, [currentQuestion.id]: !isRevision })}
+                onClick={() =>
+                  setRevision({ ...revision, [currentQuestion.id]: !isRevision })
+                }
                 className={`w-full border py-2 rounded-full text-sm font-semibold ${
-                  isRevision ? 'bg-emerald-600 text-white border-emerald-600' : 'text-slate-700'
-                }`}>
+                  isRevision
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'text-slate-700'
+                }`}
+              >
                 {isRevision ? 'Saved for Revision ✓' : 'Save for Revision'}
               </button>
 
               {filterMode !== 'all' && (
-                <button onClick={() => setFilterMode('all')} className="w-full text-xs text-indigo-600 underline">
+                <button
+                  onClick={() => setFilterMode('all')}
+                  className="w-full text-xs text-indigo-600 underline"
+                >
                   Clear Filter (Show All)
                 </button>
               )}
@@ -367,7 +530,9 @@ export default function App() {
                     (filterMode === 'revision' && !revision[q.id]);
 
                   return (
-                    <button key={idx} onClick={() => goToQuestion(idx)}
+                    <button
+                      key={idx}
+                      onClick={() => goToQuestion(idx)}
                       className={`w-8 h-8 rounded-lg text-sm font-bold border ${
                         idx === currentQ
                           ? 'bg-indigo-600 text-white border-indigo-600'
@@ -376,7 +541,8 @@ export default function App() {
                           : revision[q.id]
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                           : 'bg-white text-slate-600 hover:bg-slate-100'
-                      }`}>
+                      }`}
+                    >
                       {idx + 1}
                     </button>
                   );
@@ -389,24 +555,43 @@ export default function App() {
     );
   }
 
-  // ============== RESULT ==============
+  // ================= 5. RESULT =================
   if (screen === 'result' && result) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
         <div className="bg-white max-w-lg w-full p-8 rounded-3xl shadow-xl">
-          <h2 className="text-3xl font-extrabold text-purple-700 text-center">Good Job!</h2>
-          <p className="text-5xl font-black text-center my-4 text-slate-800">{Math.round(result.percentage)}%</p>
-          <p className="text-center text-slate-600 mb-6">Score: {result.score} / {result.total}</p>
+          <h2 className="text-3xl font-extrabold text-purple-700 text-center">
+            Good Job!
+          </h2>
+          <p className="text-5xl font-black text-center my-4 text-slate-800">
+            {Math.round(result.percentage)}%
+          </p>
+          <p className="text-center text-slate-600 mb-6">
+            Score: {result.score} / {result.total}
+          </p>
           <div className="space-y-2 mb-6 max-h-60 overflow-y-auto">
             {result.review?.map((r, i) => (
-              <div key={i} className="flex justify-between items-center p-3 bg-slate-50 rounded-xl text-sm">
+              <div
+                key={i}
+                className="flex justify-between items-center p-3 bg-slate-50 rounded-xl text-sm"
+              >
                 <span>Q{i + 1}</span>
-                <span>Your: <b>{r.userAnswer || 'N/A'}</b> • Correct: <b>{r.correctAnswer}</b></span>
-                {r.isCorrect ? <CheckCircle className="text-emerald-500" size={18} /> : <XCircle className="text-rose-500" size={18} />}
+                <span>
+                  Your: <b>{r.userAnswer || 'N/A'}</b> • Correct:{' '}
+                  <b>{r.correctAnswer}</b>
+                </span>
+                {r.isCorrect ? (
+                  <CheckCircle className="text-emerald-500" size={18} />
+                ) : (
+                  <XCircle className="text-rose-500" size={18} />
+                )}
               </div>
             ))}
           </div>
-          <button onClick={() => setScreen('select')} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold">
+          <button
+            onClick={() => setScreen('select')}
+            className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold"
+          >
             Back to Quiz List
           </button>
         </div>
@@ -414,18 +599,25 @@ export default function App() {
     );
   }
 
-  // ============== LEADERBOARD ==============
+  // ================= 6. LEADERBOARD =================
   if (screen === 'leaderboard') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-3xl mx-auto bg-white p-6 rounded-2xl shadow">
           <div className="flex justify-between mb-6">
             <h2 className="text-xl font-bold">🏆 Leaderboard</h2>
-            <button onClick={() => setScreen('select')} className="text-blue-600 font-semibold">Back</button>
+            <button
+              onClick={() => setScreen('select')}
+              className="text-blue-600 font-semibold"
+            >
+              Back
+            </button>
           </div>
           {leaderboard.map((r, i) => (
             <div key={i} className="flex justify-between p-3 border-b">
-              <span>#{i + 1} {r.name} — {r.quiz_title}</span>
+              <span>
+                #{i + 1} {r.name} — {r.quiz_title}
+              </span>
               <b>{Math.round(r.percentage)}%</b>
             </div>
           ))}
