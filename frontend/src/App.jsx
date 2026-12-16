@@ -1,27 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import {
-  Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft, History
-} from 'lucide-react';
-
-const API = 'http://localhost:5000/api';
-
+import { Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft, History } from 'lucide-react';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 export default function App() {
   const [user, setUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('user')) || null; }
     catch { return null; }
   });
-
   const [screen, setScreen] = useState('login');
   const [form, setForm] = useState({
     name: '', email: '', password: '', isLogin: true
   });
-
   const [quizzes, setQuizzes] = useState([]);
   const [topics, setTopics] = useState([]);
   const [selectedQuiz, setSelectedQuiz] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState('');
-
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentQ, setCurrentQ] = useState(0);
@@ -31,14 +24,11 @@ export default function App() {
   const [filterMode, setFilterMode] = useState('all');
   const [timeLeft, setTimeLeft] = useState(20);
   const [result, setResult] = useState(null);
-
   const [leaderboard, setLeaderboard] = useState([]);
   const [historyList, setHistoryList] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
   const token = localStorage.getItem('token');
   const authHeaders = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
-
   useEffect(() => {
     if (user) {
       axios
@@ -47,8 +37,6 @@ export default function App() {
         .catch(err => console.error(err));
     }
   }, [user]);
-
-  // Timer per question -> auto next
   useEffect(() => {
     if (screen !== 'quiz' || questions.length === 0 || isSubmitting) return;
     if (timeLeft <= 0) {
@@ -63,8 +51,6 @@ export default function App() {
     const t = setInterval(() => setTimeLeft(p => p - 1), 1000);
     return () => clearInterval(t);
   }, [timeLeft, screen, currentQ, questions, isSubmitting]);
-
-  // ================= JWT AUTH =================
   const handleAuth = async (e) => {
     e.preventDefault();
     try {
@@ -73,11 +59,9 @@ export default function App() {
           email: form.email.trim(),
           password: form.password,
         });
-
         if (!data.token || !data.user) {
           return alert('Invalid email or password');
         }
-
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data.user));
         setUser(data.user);
@@ -97,13 +81,11 @@ export default function App() {
       alert(err.response?.data?.error || 'Invalid email or password');
     }
   };
-
   const handleLogout = () => {
     localStorage.clear();
     setUser(null);
     setScreen('login');
   };
-
   const chooseQuiz = async (quiz) => {
     setSelectedQuiz(quiz);
     const { data } = await axios.get(`${API}/topics/${quiz.category_id}`);
@@ -111,7 +93,6 @@ export default function App() {
     setSelectedTopic(data[0]?.name || '');
     setScreen('topic');
   };
-
   const startQuiz = async () => {
     try {
       const { data } = await axios.get(
@@ -133,7 +114,6 @@ export default function App() {
       alert(err.response?.data?.error || 'Could not load questions');
     }
   };
-
   const submitQuiz = async () => {
     if (screen !== 'quiz' || isSubmitting) return;
     setIsSubmitting(true);
@@ -151,20 +131,16 @@ export default function App() {
       setIsSubmitting(false);
     }
   };
-
   const loadLeaderboard = async () => {
     const { data } = await axios.get(`${API}/leaderboard`);
     setLeaderboard(data);
     setScreen('leaderboard');
   };
-
   const loadHistory = async () => {
     const { data } = await axios.get(`${API}/student/history`, authHeaders);
     setHistoryList(data);
     setScreen('history');
   };
-
-  // ================= 1. LOGIN / SIGNUP =================
   if (!user || screen === 'login') {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -213,8 +189,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 2. SELECT QUIZ TYPE =================
   if (screen === 'select') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -263,8 +237,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 3. SELECT TOPIC =================
   if (screen === 'topic') {
     return (
       <div className="min-h-screen bg-slate-50 p-8 flex items-center justify-center">
@@ -300,20 +272,16 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 4. QUIZ SCREEN =================
   if (screen === 'quiz' && questions.length > 0) {
     const currentQuestion = questions[currentQ];
     const isBookmarked = !!bookmarks[currentQuestion.id];
     const isRevision = !!revision[currentQuestion.id];
-
     const goToQuestion = (idx) => {
       if (idx >= 0 && idx < questions.length) {
         setCurrentQ(idx);
         setTimeLeft(activeQuiz?.duration_seconds || 20);
       }
     };
-
     const findNextFiltered = (startIdx, dir) => {
       let i = startIdx + dir;
       while (i >= 0 && i < questions.length) {
@@ -325,7 +293,6 @@ export default function App() {
       }
       return -1;
     };
-
     const handleFilterClick = (mode) => {
       if (mode === filterMode) return setFilterMode('all');
       setFilterMode(mode);
@@ -338,7 +305,6 @@ export default function App() {
       if (idx !== -1) { setCurrentQ(idx); setTimeLeft(activeQuiz?.duration_seconds || 20); }
       else alert(`No ${mode} questions found.`);
     };
-
     return (
       <div className="min-h-screen bg-slate-50 p-6">
         <div className="max-w-6xl mx-auto flex gap-6">
@@ -349,7 +315,6 @@ export default function App() {
             >
               <ArrowLeft size={16} /> Back to Topics
             </button>
-
             <div className="flex justify-between items-center mb-6">
               <div className="inline-block bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 rounded-full">
                 Question: {currentQ + 1} / {questions.length}
@@ -360,7 +325,6 @@ export default function App() {
                 </span>
               )}
             </div>
-
             <div className="flex justify-between items-start gap-4 mb-8">
               <h2 className="text-2xl font-bold text-slate-800">{currentQuestion.question_text}</h2>
               <button
@@ -372,7 +336,6 @@ export default function App() {
                 <Bookmark size={18} />
               </button>
             </div>
-
             <div className="space-y-4">
               {['A', 'B', 'C', 'D'].map(opt => {
                 const selected = answers[currentQuestion.id] === opt;
@@ -398,7 +361,6 @@ export default function App() {
                 );
               })}
             </div>
-
             <div className="flex gap-3 mt-8">
               <button
                 onClick={() => goToQuestion(0)}
@@ -433,7 +395,6 @@ export default function App() {
               >Last</button>
             </div>
           </div>
-
           <div className="w-72 space-y-6">
             <div className="bg-white p-6 rounded-2xl shadow border border-slate-100 text-center">
               <div className="w-24 h-24 mx-auto rounded-full border-8 border-emerald-600 flex items-center justify-center text-2xl font-bold text-emerald-700 mb-3">
@@ -441,7 +402,6 @@ export default function App() {
               </div>
               <p className="text-sm text-slate-600 font-medium">Timer Remaining:</p>
             </div>
-
             <div className="bg-white p-5 rounded-2xl shadow border border-slate-100 space-y-3">
               <button
                 onClick={() => handleFilterClick('bookmarked')}
@@ -508,8 +468,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 5. RESULT SCREEN =================
   if (screen === 'result' && result) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -520,12 +478,10 @@ export default function App() {
           >
             <ArrowLeft size={18} /> Back to Quiz List
           </button>
-
           <h2 className="text-3xl font-extrabold text-purple-700 text-center">Good Job!</h2>
           <p className="text-5xl font-black text-center my-4 text-slate-800">
             {Math.round(result.percentage)}%
           </p>
-
           <div className="flex justify-around mb-4 text-center">
             <div>
               <p className="text-xs text-slate-500">CORRECT</p>
@@ -540,11 +496,9 @@ export default function App() {
               <p className="text-xl font-bold text-slate-600">{result.unanswered}</p>
             </div>
           </div>
-
           <p className="text-center text-slate-600 mb-6">
             Score: {result.score} / {result.total}
           </p>
-
           <div className="space-y-2 mb-6 max-h-60 overflow-y-auto">
             {result.review?.map((r, i) => (
               <div
@@ -573,8 +527,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 6. STUDENT HISTORY =================
   if (screen === 'history') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -607,8 +559,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 7. LEADERBOARD =================
   if (screen === 'leaderboard') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -630,6 +580,5 @@ export default function App() {
       </div>
     );
   }
-
   return null;
 }
