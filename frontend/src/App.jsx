@@ -1,29 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  updateProfile,
-  signOut,
-} from 'firebase/auth';
-import { auth } from './firebase';
-import {
   Trophy, LogOut, CheckCircle, XCircle, Bookmark, ArrowLeft, History
 } from 'lucide-react';
-
-const API = 'http://localhost:5000/api';
-
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 export default function App() {
   const [user, setUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('user')) || null; }
     catch { return null; }
   });
-
   const [screen, setScreen] = useState('login');
   const [form, setForm] = useState({
     name: '', email: '', password: '', isLogin: true
   });
-
   const [quizzes, setQuizzes] = useState([]);
   const [topics, setTopics] = useState([]);
   const [selectedQuiz, setSelectedQuiz] = useState(null);
@@ -55,7 +44,7 @@ export default function App() {
     }
   }, [user]);
 
-  // Timer per question -> auto next when time runs out
+  // Timer per question -> auto next
   useEffect(() => {
     if (screen !== 'quiz' || questions.length === 0 || isSubmitting) return;
     if (timeLeft <= 0) {
@@ -71,71 +60,41 @@ export default function App() {
     return () => clearInterval(t);
   }, [timeLeft, screen, currentQ, questions, isSubmitting]);
 
-  // ================= FIREBASE AUTH =================
+  // ================= JWT AUTH =================
   const handleAuth = async (e) => {
     e.preventDefault();
     try {
       if (form.isLogin) {
-        const cred = await signInWithEmailAndPassword(
-          auth,
-          form.email.trim(),
-          form.password
-        );
-        const idToken = await cred.user.getIdToken();
+        const { data } = await axios.post(`${API}/auth/login`, {
+          email: form.email.trim(),
+          password: form.password,
+        });
 
-        const { data: syncedUser } = await axios.post(
-          `${API}/auth/sync`,
-          { name: cred.user.displayName || form.email.split('@')[0] },
-          { headers: { Authorization: `Bearer ${idToken}` } }
-        );
+        if (!data.token || !data.user) {
+          return alert('Invalid email or password');
+        }
 
-        const userObj = {
-          id: syncedUser.id,
-          uid: cred.user.uid,
-          name: syncedUser.name || cred.user.displayName || form.email.split('@')[0],
-          email: syncedUser.email || cred.user.email,
-          role: syncedUser.role,
-        };
-
-        localStorage.setItem('token', idToken);
-        localStorage.setItem('user', JSON.stringify(userObj));
-        setUser(userObj);
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('user', JSON.stringify(data.user));
+        setUser(data.user);
         setScreen('select');
       } else {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          form.email.trim(),
-          form.password
-        );
-        await updateProfile(cred.user, { displayName: form.name.trim() });
-
-        const idToken = await cred.user.getIdToken();
-        await axios.post(
-          `${API}/auth/sync`,
-          { name: form.name.trim() },
-          { headers: { Authorization: `Bearer ${idToken}` } }
-        );
-
+        await axios.post(`${API}/auth/signup`, {
+          name: form.name.trim(),
+          email: form.email.trim(),
+          password: form.password,
+        });
         alert('Account created! Please login now.');
         setForm({ ...form, isLogin: true });
       }
     } catch (err) {
-      console.error(err);
-      let msg = 'Invalid email or password';
-      if (err.code === 'auth/user-not-found') msg = 'User not found';
-      else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential')
-        msg = 'Wrong email or password';
-      else if (err.code === 'auth/email-already-in-use') msg = 'Email already registered';
-      else if (err.code === 'auth/invalid-email') msg = 'Invalid email format';
-      else if (err.code === 'auth/weak-password') msg = 'Password must be at least 6 characters';
-      else if (err.code === 'auth/operation-not-allowed') msg = 'Enable Email/Password in Firebase Console';
-      else if (err.response?.data?.error) msg = err.response.data.error;
-      alert(msg);
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      alert(err.response?.data?.error || 'Invalid email or password');
     }
   };
 
-  const handleLogout = async () => {
-    try { await signOut(auth); } catch {}
+  const handleLogout = () => {
     localStorage.clear();
     setUser(null);
     setScreen('login');
@@ -257,9 +216,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-5xl mx-auto">
           <div className="flex justify-between items-center mb-8">
-            <h1 className="text-2xl font-bold text-slate-800">
-              Welcome, {user.name}
-            </h1>
+            <h1 className="text-2xl font-bold text-slate-800">Welcome, {user.name}</h1>
             <div className="flex gap-4">
               <button
                 onClick={loadHistory}

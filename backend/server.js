@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
-const admin = require('firebase-admin');
-const path = require('path');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const pool = require('./db');
 require('dotenv').config();
 
@@ -9,80 +9,87 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// ================= FIREBASE ADMIN INIT =================
-admin.initializeApp({
-  credential: admin.credential.cert(
-    path.resolve(__dirname, 'firebase-service-account.json')
-  ),
-});
+const SECRET = process.env.JWT_SECRET || 'mysecret';
 
 // ================= MIDDLEWARE =================
-const authenticate = async (req, res, next) => {
+const authenticate = (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
-
   try {
-    const decoded = await admin.auth().verifyIdToken(token);
-    req.firebaseUid = decoded.uid;
-    req.email = decoded.email;
-
-    // Find or create user in PostgreSQL linked by firebase_uid
-    let userRes = await pool.query(
-      'SELECT * FROM users WHERE firebase_uid=$1 OR LOWER(email)=LOWER($2)',
-      [decoded.uid, decoded.email]
-    );
-
-    if (userRes.rows.length === 0) {
-      userRes = await pool.query(
-        `INSERT INTO users (name, email, password_hash, role, firebase_uid)
-         VALUES ($1, $2, 'firebase', 'student', $3) RETURNING *`,
-        [decoded.name || decoded.email.split('@')[0], decoded.email, decoded.uid]
-      );
-    } else if (!userRes.rows[0].firebase_uid) {
-      await pool.query(
-        'UPDATE users SET firebase_uid=$1 WHERE id=$2',
-        [decoded.uid, userRes.rows[0].id]
-      );
-    }
-
-    req.user = userRes.rows[0];
+    req.user = jwt.verify(token, SECRET);
     next();
-  } catch (err) {
-    console.error('Firebase verify error:', err.message);
+  } catch {
     res.status(401).json({ error: 'Invalid token' });
   }
 };
 
-const requireFaculty = (req, res, next) => {
-  if (req.user?.role !== 'faculty') {
-    return res.status(403).json({ error: 'Faculty access required' });
-  }
-  next();
-};
-
-// ================= 1. PROFILE SYNC AFTER FIREBASE LOGIN =================
-// Frontend calls this after Firebase signup/login to sync name/role in PostgreSQL
-app.post('/api/auth/sync', authenticate, async (req, res) => {
+// ================= 1. STRICT SIGNUP =================
+app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { name, role } = req.body;
-    const userId = req.user.id;
+    const { name, email, password } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'All fields are required' });
+    }
 
-    const updated = await pool.query(
-      `UPDATE users
-       SET name = COALESCE($1, name),
-           role = COALESCE($2, role)
-       WHERE id = $3
-       RETURNING id, name, email, role, firebase_uid`,
-      [name || null, role === 'faculty' ? 'faculty' : role === 'student' ? 'student' : null, userId]
+    const cleanEmail = email.trim().toLowerCase();
+    const existing = await pool.query(
+      'SELECT id FROM users WHERE LOWER(email)=LOWER($1)',
+      [cleanEmail]
+    );
+    if (existing.rows.length > 0) {
+      return res.status(400).json({ error: 'Email already registered' });
+    }
+
+    const hash = await bcrypt.hash(password, 10);
+    const r = await pool.query(
+      'INSERT INTO users (name, email, password_hash, role) VALUES ($1,$2,$3,$4) RETURNING id,name,email,role',
+      [name.trim(), cleanEmail, hash, 'student']
     );
 
-    res.json(updated.rows[0]);
+    res.json(r.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('SIGNUP ERROR:', err.message);
+    res.status(400).json({ error: 'Signup failed' });
   }
 });
 
-// ================= 2. DASHBOARD =================
+// ================= 2. STRICT LOGIN =================
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const r = await pool.query(
+      'SELECT * FROM users WHERE LOWER(email)=LOWER($1)',
+      [cleanEmail]
+    );
+    const u = r.rows[0];
+
+    if (!u) return res.status(401).json({ error: 'Invalid email or password' });
+
+    const ok = await bcrypt.compare(password, u.password_hash);
+    if (!ok) return res.status(401).json({ error: 'Invalid email or password' });
+
+    const token = jwt.sign(
+      { id: u.id, name: u.name, role: u.role },
+      SECRET,
+      { expiresIn: '1d' }
+    );
+
+    res.json({
+      token,
+      user: { id: u.id, name: u.name, email: u.email, role: u.role },
+    });
+  } catch (err) {
+    console.error('LOGIN ERROR:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// ================= 3. DASHBOARD =================
 app.get('/api/dashboard', async (_, res) => {
   try {
     const quizzes = await pool.query(`
@@ -98,7 +105,7 @@ app.get('/api/dashboard', async (_, res) => {
   }
 });
 
-// ================= 3. TOPICS =================
+// ================= 4. TOPICS =================
 app.get('/api/topics/:categoryId', async (req, res) => {
   try {
     const r = await pool.query(
@@ -111,7 +118,7 @@ app.get('/api/topics/:categoryId', async (req, res) => {
   }
 });
 
-// ================= 4. FETCH RANDOM QUESTIONS =================
+// ================= 5. FETCH RANDOM QUESTIONS =================
 app.get('/api/quizzes/:id', authenticate, async (req, res) => {
   try {
     const quizId = Number(req.params.id);
@@ -157,7 +164,7 @@ app.get('/api/quizzes/:id', authenticate, async (req, res) => {
   }
 });
 
-// ================= 5. SUBMIT QUIZ =================
+// ================= 6. SUBMIT QUIZ =================
 app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
   try {
     const { answers = {}, topic } = req.body;
@@ -224,7 +231,7 @@ app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
   }
 });
 
-// ================= 6. STUDENT HISTORY =================
+// ================= 7. STUDENT HISTORY =================
 app.get('/api/student/history', authenticate, async (req, res) => {
   try {
     const r = await pool.query(
@@ -244,8 +251,7 @@ app.get('/api/student/history', authenticate, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
-// ================= 7. LEADERBOARD =================
+// ================= 8. LEADERBOARD =================
 app.get('/api/leaderboard', async (_, res) => {
   try {
     const r = await pool.query(`
@@ -262,60 +268,8 @@ app.get('/api/leaderboard', async (_, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
-// ================= 8. FACULTY CRUD =================
-app.get('/api/faculty/questions', authenticate, requireFaculty, async (_, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT q.*, c.name AS category_name, t.name AS topic_name
-      FROM questions q
-      LEFT JOIN quizzes qz ON q.quiz_id = qz.id
-      LEFT JOIN categories c ON qz.category_id = c.id
-      LEFT JOIN topics t ON q.topic_id = t.id
-      ORDER BY q.id DESC
-    `);
-    res.json(r.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+app.get('/api/health', (_, res) => {
+  res.json({ status: 'ok', time: new Date().toISOString() });
 });
-
-app.post('/api/faculty/questions', authenticate, requireFaculty, async (req, res) => {
-  try {
-    const { quiz_id, topic_id, question_text, option_a, option_b, option_c, option_d, correct_option } = req.body;
-    const r = await pool.query(
-      `INSERT INTO questions (quiz_id, topic_id, question_text, option_a, option_b, option_c, option_d, correct_option)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [quiz_id, topic_id, question_text, option_a, option_b, option_c, option_d, correct_option]
-    );
-    res.json(r.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.put('/api/faculty/questions/:id', authenticate, requireFaculty, async (req, res) => {
-  try {
-    const { quiz_id, topic_id, question_text, option_a, option_b, option_c, option_d, correct_option } = req.body;
-    const r = await pool.query(
-      `UPDATE questions SET quiz_id=$1, topic_id=$2, question_text=$3, option_a=$4,
-       option_b=$5, option_c=$6, option_d=$7, correct_option=$8 WHERE id=$9 RETURNING *`,
-      [quiz_id, topic_id, question_text, option_a, option_b, option_c, option_d, correct_option, req.params.id]
-    );
-    res.json(r.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/faculty/questions/:id', authenticate, requireFaculty, async (req, res) => {
-  try {
-    await pool.query('DELETE FROM questions WHERE id=$1', [req.params.id]);
-    res.json({ message: 'Deleted' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Backend running on http://localhost:${PORT}`));
