@@ -251,6 +251,7 @@ app.get('/api/student/history', authenticate, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 // ================= 8. LEADERBOARD =================
 app.get('/api/leaderboard', async (_, res) => {
   try {
@@ -268,8 +269,11 @@ app.get('/api/leaderboard', async (_, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ================= HEALTH =================
 app.get('/api/health', (_, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
 });
+
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Backend running on http://localhost:${PORT}`));
