@@ -21,7 +21,6 @@ export default function App() {
 
   const [screen, setScreen] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '', isLogin: true });
-
   const [quizzes, setQuizzes] = useState([]);
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -29,7 +28,7 @@ export default function App() {
   const [answers, setAnswers] = useState({});
   const [bookmarks, setBookmarks] = useState({});
   const [revision, setRevision] = useState({});
-  const [filterMode, setFilterMode] = useState('all'); // all | bookmarked | unanswered | revision
+  const [filterMode, setFilterMode] = useState('all');
   const [timeLeft, setTimeLeft] = useState(20);
   const [result, setResult] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -116,7 +115,7 @@ export default function App() {
     try {
       const { data } = await axios.post(
         `${API}/quizzes/${activeQuiz.id}/submit`,
-        { answers },
+        { answers, questions }, // <-- send questions for online scoring
         authHeaders
       );
       setResult(data);
@@ -205,7 +204,6 @@ export default function App() {
     const currentQuestion = questions[currentQ];
     const isBookmarked = !!bookmarks[currentQuestion.id];
     const isRevision = !!revision[currentQuestion.id];
-    const isAnswered = !!answers[currentQuestion.id];
 
     const goToQuestion = (idx) => {
       if (idx >= 0 && idx < questions.length) {
@@ -214,7 +212,6 @@ export default function App() {
       }
     };
 
-    // Find next question matching filter
     const findNextFiltered = (startIdx, dir) => {
       let i = startIdx + dir;
       while (i >= 0 && i < questions.length) {
@@ -229,7 +226,7 @@ export default function App() {
 
     const handleFilterClick = (mode) => {
       if (mode === filterMode) {
-        setFilterMode('all'); // toggle off
+        setFilterMode('all');
         return;
       }
       setFilterMode(mode);
@@ -250,7 +247,6 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-50 p-6">
         <div className="max-w-6xl mx-auto flex gap-6">
-          {/* Main Question Card */}
           <div className="flex-1 bg-white p-8 rounded-2xl shadow border border-slate-100">
             <div className="flex justify-between items-center mb-6">
               <div className="inline-block bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 rounded-full">
@@ -266,9 +262,7 @@ export default function App() {
             <div className="flex justify-between items-start gap-4 mb-8">
               <h2 className="text-2xl font-bold text-slate-800">{currentQuestion.question_text}</h2>
               <button
-                onClick={() =>
-                  setBookmarks({ ...bookmarks, [currentQuestion.id]: !isBookmarked })
-                }
+                onClick={() => setBookmarks({ ...bookmarks, [currentQuestion.id]: !isBookmarked })}
                 className={`p-2.5 rounded-full ${
                   isBookmarked ? 'bg-amber-100 text-amber-600' : 'bg-indigo-600 text-white'
                 }`}
@@ -282,9 +276,7 @@ export default function App() {
                 const selected = answers[currentQuestion.id] === opt;
                 return (
                   <button key={opt}
-                    onClick={() =>
-                      setAnswers({ ...answers, [currentQuestion.id]: opt })
-                    }
+                    onClick={() => setAnswers({ ...answers, [currentQuestion.id]: opt })}
                     className={`w-full p-4 rounded-xl text-left font-medium flex items-center gap-4 border transition ${
                       selected
                         ? 'bg-indigo-600 text-white border-indigo-600'
@@ -308,14 +300,10 @@ export default function App() {
               {currentQ < questions.length - 1 ? (
                 <button
                   onClick={() => {
-                    const nextIdx =
-                      filterMode === 'all'
-                        ? currentQ + 1
-                        : findNextFiltered(currentQ, 1);
+                    const nextIdx = filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
                     goToQuestion(nextIdx === -1 ? currentQ + 1 : nextIdx);
                   }}
-                  className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg"
-                >
+                  className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg">
                   Next
                 </button>
               ) : (
@@ -330,9 +318,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right Panel */}
           <div className="w-72 space-y-6">
-            {/* Timer */}
             <div className="bg-white p-6 rounded-2xl shadow border border-slate-100 text-center">
               <div className="w-24 h-24 mx-auto rounded-full border-8 border-emerald-600 flex items-center justify-center text-2xl font-bold text-emerald-700 mb-3">
                 0:{timeLeft.toString().padStart(2, '0')}
@@ -340,16 +326,12 @@ export default function App() {
               <p className="text-sm text-slate-600 font-medium">Timer Remaining:</p>
             </div>
 
-            {/* Controls */}
             <div className="bg-white p-5 rounded-2xl shadow border border-slate-100 space-y-3">
               <button
                 onClick={() => handleFilterClick('bookmarked')}
                 className={`w-full py-2 rounded-full text-sm font-semibold ${
-                  filterMode === 'bookmarked'
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-indigo-600 text-white'
-                }`}
-              >
+                  filterMode === 'bookmarked' ? 'bg-amber-500 text-white' : 'bg-indigo-600 text-white'
+                }`}>
                 View Bookmarked ({Object.values(bookmarks).filter(Boolean).length})
               </button>
 
@@ -359,34 +341,24 @@ export default function App() {
                   filterMode === 'unanswered'
                     ? 'bg-indigo-100 border-indigo-600 text-indigo-700'
                     : 'text-slate-700'
-                }`}
-              >
+                }`}>
                 View Un Answered ({questions.filter(q => !answers[q.id]).length})
               </button>
 
               <button
-                onClick={() => {
-                  setRevision({ ...revision, [currentQuestion.id]: !isRevision });
-                }}
+                onClick={() => setRevision({ ...revision, [currentQuestion.id]: !isRevision })}
                 className={`w-full border py-2 rounded-full text-sm font-semibold ${
-                  isRevision
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'text-slate-700'
-                }`}
-              >
+                  isRevision ? 'bg-emerald-600 text-white border-emerald-600' : 'text-slate-700'
+                }`}>
                 {isRevision ? 'Saved for Revision ✓' : 'Save for Revision'}
               </button>
 
               {filterMode !== 'all' && (
-                <button
-                  onClick={() => setFilterMode('all')}
-                  className="w-full text-xs text-indigo-600 underline"
-                >
+                <button onClick={() => setFilterMode('all')} className="w-full text-xs text-indigo-600 underline">
                   Clear Filter (Show All)
                 </button>
               )}
 
-              {/* Numbered question buttons */}
               <div className="flex flex-wrap gap-2 pt-2">
                 {questions.map((q, idx) => {
                   const dimmed =
