@@ -17,7 +17,6 @@ export default function App() {
   const [topics, setTopics] = useState([]);
   const [selectedQuiz, setSelectedQuiz] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState('');
-
   const [activeQuiz, setActiveQuiz] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentQ, setCurrentQ] = useState(0);
@@ -27,14 +26,11 @@ export default function App() {
   const [filterMode, setFilterMode] = useState('all');
   const [timeLeft, setTimeLeft] = useState(20);
   const [result, setResult] = useState(null);
-
   const [leaderboard, setLeaderboard] = useState([]);
   const [historyList, setHistoryList] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
   const token = localStorage.getItem('token');
   const authHeaders = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
-
   useEffect(() => {
     if (user) {
       axios
@@ -43,8 +39,6 @@ export default function App() {
         .catch(err => console.error(err));
     }
   }, [user]);
-
-  // Timer per question -> auto next
   useEffect(() => {
     if (screen !== 'quiz' || questions.length === 0 || isSubmitting) return;
     if (timeLeft <= 0) {
@@ -59,8 +53,6 @@ export default function App() {
     const t = setInterval(() => setTimeLeft(p => p - 1), 1000);
     return () => clearInterval(t);
   }, [timeLeft, screen, currentQ, questions, isSubmitting]);
-
-  // ================= JWT AUTH =================
   const handleAuth = async (e) => {
     e.preventDefault();
     try {
@@ -69,11 +61,9 @@ export default function App() {
           email: form.email.trim(),
           password: form.password,
         });
-
         if (!data.token || !data.user) {
           return alert('Invalid email or password');
         }
-
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data.user));
         setUser(data.user);
@@ -93,13 +83,11 @@ export default function App() {
       alert(err.response?.data?.error || 'Invalid email or password');
     }
   };
-
   const handleLogout = () => {
     localStorage.clear();
     setUser(null);
     setScreen('login');
   };
-
   const chooseQuiz = async (quiz) => {
     setSelectedQuiz(quiz);
     const { data } = await axios.get(`${API}/topics/${quiz.category_id}`);
@@ -107,7 +95,6 @@ export default function App() {
     setSelectedTopic(data[0]?.name || '');
     setScreen('topic');
   };
-
   const startQuiz = async () => {
     try {
       const { data } = await axios.get(
@@ -129,7 +116,6 @@ export default function App() {
       alert(err.response?.data?.error || 'Could not load questions');
     }
   };
-
   const submitQuiz = async () => {
     if (screen !== 'quiz' || isSubmitting) return;
     setIsSubmitting(true);
@@ -147,26 +133,22 @@ export default function App() {
       setIsSubmitting(false);
     }
   };
-
   const loadLeaderboard = async () => {
     const { data } = await axios.get(`${API}/leaderboard`);
     setLeaderboard(data);
     setScreen('leaderboard');
   };
-
   const loadHistory = async () => {
     const { data } = await axios.get(`${API}/student/history`, authHeaders);
     setHistoryList(data);
     setScreen('history');
   };
-
-  // ================= 1. LOGIN / SIGNUP =================
   if (!user || screen === 'login') {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="bg-white p-8 rounded-2xl w-full max-w-md shadow-xl">
-          <h1 className="text-3xl font-extrabold text-center text-blue-600 mb-2">SSM Quiz</h1>
-          <p className="text-center text-slate-500 mb-6">
+      <div className="screen">
+        <div className="Data">
+          <h1 className="Heading">Quiz</h1>
+          <p className="Subheading">
             {form.isLogin ? 'Sign in to continue' : 'Create your account'}
           </p>
           <form onSubmit={handleAuth} className="space-y-4">
@@ -195,12 +177,12 @@ export default function App() {
               value={form.password}
               onChange={e => setForm({ ...form, password: e.target.value })}
             />
-            <button className="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700">
+            <button className="Button">
               {form.isLogin ? 'Login' : 'Sign Up'}
             </button>
           </form>
           <p
-            className="text-center text-sm mt-4 cursor-pointer text-slate-600"
+            className="Toggle"
             onClick={() => setForm({ ...form, isLogin: !form.isLogin })}
           >
             {form.isLogin ? "Don't have an account? Sign up" : 'Already have an account? Login'}
@@ -209,15 +191,13 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 2. SELECT QUIZ TYPE =================
   if (screen === 'select') {
     return (
-      <div className="min-h-screen bg-slate-50 p-8">
-        <div className="max-w-5xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
-            <h1 className="text-2xl font-bold text-slate-800">Welcome, {user.name}</h1>
-            <div className="flex gap-4">
+      <div className="Screen1">
+        <div className="Container">
+          <div className="Text">
+            <h1 className="Heading1">Welcome, {user.name}</h1>
+            <div className="Subheading1">
               <button
                 onClick={loadHistory}
                 className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border font-medium"
@@ -238,12 +218,12 @@ export default function App() {
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="Boxes">
             {quizzes.map(q => (
-              <div key={q.id} className="bg-white p-6 rounded-2xl shadow border border-slate-100">
-                <span className="text-xs font-bold text-blue-600 uppercase">{q.category_name}</span>
-                <h3 className="text-lg font-bold mt-1 mb-2 text-slate-800">{q.title}</h3>
-                <p className="text-sm text-slate-500 mb-4">
+              <div key={q.id} className="Screen2">
+                <span className="text">{q.category_name}</span>
+                <h3 className="text1">{q.title}</h3>
+                <p className="text2">
                   {q.question_count} Questions • ⏱ {q.duration_seconds || 20}s per question
                 </p>
                 <button
@@ -259,21 +239,19 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 3. SELECT TOPIC =================
   if (screen === 'topic') {
     return (
-      <div className="min-h-screen bg-slate-50 p-8 flex items-center justify-center">
-        <div className="bg-white p-8 rounded-2xl shadow max-w-xl w-full">
+      <div className="Screen1">
+        <div className="Container">
           <button
             onClick={() => setScreen('select')}
-            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-6"
+            className="flex"
           >
             <ArrowLeft size={18} /> Back to Quiz Types
           </button>
-          <h2 className="text-2xl font-bold mb-1">{selectedQuiz?.title}</h2>
-          <p className="text-slate-500 mb-6">Choose a Topic</p>
-          <div className="flex flex-wrap gap-2 mb-8">
+          <h2 className="Data2">{selectedQuiz?.title}</h2>
+          <p className="Subheading3">Choose a Topic</p>
+          <div className="flex3">
             {topics.map(t => (
               <button
                 key={t.id}
@@ -288,7 +266,7 @@ export default function App() {
           </div>
           <button
             onClick={startQuiz}
-            className="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold"
+            className="text3"
           >
             Start Quiz ({selectedTopic})
           </button>
@@ -296,8 +274,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 4. QUIZ SCREEN =================
   if (screen === 'quiz' && questions.length > 0) {
     const currentQuestion = questions[currentQ];
     const isBookmarked = !!bookmarks[currentQuestion.id];
@@ -309,7 +285,6 @@ export default function App() {
         setTimeLeft(activeQuiz?.duration_seconds || 20);
       }
     };
-
     const findNextFiltered = (startIdx, dir) => {
       let i = startIdx + dir;
       while (i >= 0 && i < questions.length) {
@@ -321,7 +296,6 @@ export default function App() {
       }
       return -1;
     };
-
     const handleFilterClick = (mode) => {
       if (mode === filterMode) return setFilterMode('all');
       setFilterMode(mode);
@@ -334,19 +308,17 @@ export default function App() {
       if (idx !== -1) { setCurrentQ(idx); setTimeLeft(activeQuiz?.duration_seconds || 20); }
       else alert(`No ${mode} questions found.`);
     };
-
     return (
-      <div className="min-h-screen bg-slate-50 p-6">
-        <div className="max-w-6xl mx-auto flex gap-6">
-          <div className="flex-1 bg-white p-8 rounded-2xl shadow border border-slate-100">
+      <div className="Screen1">
+        <div className="Container">
+          <div className="Flex1">
             <button
               onClick={() => setScreen('topic')}
-              className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 text-sm font-medium mb-4"
+              className="Flex items-center gap-2 text-slate-600 hover:text-indigo-600 text-sm font-medium mb-4"
             >
               <ArrowLeft size={16} /> Back to Topics
             </button>
-
-            <div className="flex justify-between items-center mb-6">
+            <div className="Flex">
               <div className="inline-block bg-slate-100 text-slate-700 text-xs font-bold px-3 py-1 rounded-full">
                 Question: {currentQ + 1} / {questions.length}
               </div>
@@ -357,7 +329,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex justify-between items-start gap-4 mb-8">
+            <div className="Flex">
               <h2 className="text-2xl font-bold text-slate-800">{currentQuestion.question_text}</h2>
               <button
                 onClick={() => setBookmarks({ ...bookmarks, [currentQuestion.id]: !isBookmarked })}
@@ -399,12 +371,12 @@ export default function App() {
               <button
                 onClick={() => goToQuestion(0)}
                 disabled={currentQ === 0}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
+                className="Button2"
               >First</button>
               <button
                 onClick={() => goToQuestion(currentQ - 1)}
                 disabled={currentQ === 0}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold disabled:opacity-40"
+                className="Button2"
               >Back</button>
               {currentQ < questions.length - 1 ? (
                 <button
@@ -412,20 +384,20 @@ export default function App() {
                     const nextIdx = filterMode === 'all' ? currentQ + 1 : findNextFiltered(currentQ, 1);
                     goToQuestion(nextIdx === -1 ? currentQ + 1 : nextIdx);
                   }}
-                  className="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg"
+                  className="text4"
                 >Next</button>
               ) : (
                 <button
                   onClick={submitQuiz}
                   disabled={isSubmitting}
-                  className="px-5 py-2 bg-emerald-600 text-white font-bold rounded-lg"
+                  className="text4"
                 >
                   {isSubmitting ? 'Submitting...' : 'Submit Quiz'}
                 </button>
               )}
               <button
                 onClick={() => goToQuestion(questions.length - 1)}
-                className="px-4 py-2 bg-slate-200 rounded-lg font-semibold"
+                className="Button2"
               >Last</button>
             </div>
           </div>
@@ -435,7 +407,7 @@ export default function App() {
               <div className="w-24 h-24 mx-auto rounded-full border-8 border-emerald-600 flex items-center justify-center text-2xl font-bold text-emerald-700 mb-3">
                 0:{timeLeft.toString().padStart(2, '0')}
               </div>
-              <p className="text-sm text-slate-600 font-medium">Timer Remaining:</p>
+              <p className="Timer">Timer Remaining:</p>
             </div>
 
             <div className="bg-white p-5 rounded-2xl shadow border border-slate-100 space-y-3">
@@ -504,8 +476,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 5. RESULT SCREEN =================
   if (screen === 'result' && result) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -514,30 +484,30 @@ export default function App() {
             onClick={() => setScreen('select')}
             className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
           >
-            <ArrowLeft size={18} /> Back to Quiz List
+            <ArrowLeft size={18} /> 
           </button>
 
-          <h2 className="text-3xl font-extrabold text-purple-700 text-center">Good Job!</h2>
-          <p className="text-5xl font-black text-center my-4 text-slate-800">
+          <h2 className="Appreciation">Good Job!</h2>
+          <p className="Percent">
             {Math.round(result.percentage)}%
           </p>
 
           <div className="flex justify-around mb-4 text-center">
             <div>
-              <p className="text-xs text-slate-500">CORRECT</p>
+              <p className="answered">CORRECT</p>
               <p className="text-xl font-bold text-emerald-600">{result.correct}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">WRONG</p>
+              <p className="Incorrect">WRONG</p>
               <p className="text-xl font-bold text-rose-600">{result.wrong}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">UNANSWERED</p>
+              <p className="Notanswered">UNANSWERED</p>
               <p className="text-xl font-bold text-slate-600">{result.unanswered}</p>
             </div>
           </div>
 
-          <p className="text-center text-slate-600 mb-6">
+          <p className="score">
             Score: {result.score} / {result.total}
           </p>
 
@@ -552,16 +522,16 @@ export default function App() {
                   Your: <b>{r.userAnswer || 'N/A'}</b> • Correct: <b>{r.correctAnswer}</b>
                 </span>
                 {r.isCorrect ? (
-                  <CheckCircle className="text-emerald-500" size={18} />
+                  <CheckCircle className="circle" size={18} />
                 ) : (
-                  <XCircle className="text-rose-500" size={18} />
+                  <XCircle className="xcircle" size={18} />
                 )}
               </div>
             ))}
           </div>
           <button
             onClick={() => setScreen('select')}
-            className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold"
+            className="Subheading3"
           >
             Back to Quiz List
           </button>
@@ -569,33 +539,31 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 6. STUDENT HISTORY =================
   if (screen === 'history') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
         <div className="max-w-4xl mx-auto bg-white p-6 rounded-2xl shadow">
           <button
             onClick={() => setScreen('select')}
-            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
+            className="Data4"
           >
-            <ArrowLeft size={18} /> Back to Quiz Types
+            <ArrowLeft size={18} /> 
           </button>
-          <h2 className="text-xl font-bold mb-6">📜 My Quiz History</h2>
+          <h2 className="History">My Quiz History</h2>
           {historyList.length === 0 && (
-            <p className="text-slate-500">No attempts yet.</p>
+            <p className="Attempts">No attempts yet.</p>
           )}
           {historyList.map(h => (
             <div key={h.id} className="border-b py-3 flex justify-between items-center text-sm">
               <div>
-                <p className="font-semibold">{h.quiz_title} — {h.topic_name || 'All'}</p>
-                <p className="text-slate-500">
+                <p className="Topics">{h.quiz_title} — {h.topic_name || 'All'}</p>
+                <p className="Answers">
                   Correct: {h.correct_count}, Wrong: {h.wrong_count}, Unanswered: {h.unanswered_count}
                 </p>
               </div>
-              <div className="text-right">
-                <p className="font-bold text-indigo-600">{Math.round(h.percentage)}%</p>
-                <p className="text-xs text-slate-400">{h.score}/{h.total_questions}</p>
+              <div className="Data3">
+                <p className="Text">{Math.round(h.percentage)}%</p>
+                <p className="Text1">{h.score}/{h.total_questions}</p>
               </div>
             </div>
           ))}
@@ -603,8 +571,6 @@ export default function App() {
       </div>
     );
   }
-
-  // ================= 7. LEADERBOARD =================
   if (screen === 'leaderboard') {
     return (
       <div className="min-h-screen bg-slate-50 p-8">
@@ -613,11 +579,11 @@ export default function App() {
             onClick={() => setScreen('select')}
             className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium mb-4"
           >
-            <ArrowLeft size={18} /> Back to Quiz Types
+            <ArrowLeft size={18} /> 
           </button>
-          <h2 className="text-xl font-bold mb-6">🏆 Leaderboard</h2>
+          <h2 className="Leaderboard">Leaderboard</h2>
           {leaderboard.map((r, i) => (
-            <div key={i} className="flex justify-between p-3 border-b">
+            <div key={i} className="Content">
               <span>#{i + 1} {r.name} — {r.quiz_title}</span>
               <b>{Math.round(r.percentage)}%</b>
             </div>
