@@ -486,7 +486,6 @@ export default function App() {
           >
             <ArrowLeft size={18} /> 
           </button>
-
           <h2 className="Appreciation">Good Job!</h2>
           <p className="Percent">
             {Math.round(result.percentage)}%
