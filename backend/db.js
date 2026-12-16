@@ -1,9 +1,10 @@
 const { Pool } = require('pg');
 require('dotenv').config();
+const connectionString = process.env.DATABASE_URL || '';
+const isRender = connectionString.includes('render.com');
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false,
-  },
+  connectionString,
+  ssl: isRender ? { rejectUnauthorized: false } : false,
 });
+
 module.exports = pool;
