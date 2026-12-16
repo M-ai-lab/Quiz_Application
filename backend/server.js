@@ -11,7 +11,7 @@ app.use(express.json());
 
 const SECRET = process.env.JWT_SECRET || 'mysecret';
 
-// ================= MIDDLEWARE =================
+// ================= AUTH MIDDLEWARE =================
 const authenticate = (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
@@ -19,23 +19,18 @@ const authenticate = (req, res, next) => {
     req.user = jwt.verify(token, SECRET);
     next();
   } catch {
-    res.status(401).json({ error: 'Invalid token' });
+    return res.status(401).json({ error: 'Invalid token' });
   }
-};
-
-const isAdmin = (req, res, next) => {
-  if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Admin access only' });
-  next();
 };
 
 // ================= 1. AUTH =================
 app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
     const hash = await bcrypt.hash(password, 10);
     const r = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role) VALUES ($1,$2,$3,$4) RETURNING id,name,email,role',
-      [name, email, hash, role || 'student']
+      'INSERT INTO users (name,email,password_hash) VALUES ($1,$2,$3) RETURNING id,name,email,role',
+      [name, email, hash]
     );
     res.json(r.rows[0]);
   } catch {
@@ -67,18 +62,13 @@ app.post('/api/auth/login', async (req, res) => {
 app.get('/api/dashboard', async (_, res) => {
   try {
     const quizzes = await pool.query(`
-      SELECT q.*, c.name AS category_name
+      SELECT q.*, c.name AS category_name,
+        (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) AS question_count
       FROM quizzes q
       JOIN categories c ON q.category_id = c.id
       ORDER BY q.id
     `);
-    res.json({
-      quizzes: quizzes.rows.map((q) => ({
-        ...q,
-        question_count: 10,
-        duration_seconds: q.duration_seconds || 20,
-      })),
-    });
+    res.json({ quizzes: quizzes.rows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -97,11 +87,11 @@ app.get('/api/topics/:categoryId', async (req, res) => {
   }
 });
 
-// ================= 4. FETCH 10 RANDOM QUESTIONS FROM DB =================
+// ================= 4. FETCH RANDOM QUESTIONS FROM DB =================
 app.get('/api/quizzes/:id', authenticate, async (req, res) => {
   try {
     const quizId = Number(req.params.id);
-    const { topic, difficulty } = req.query;
+    const { topic } = req.query;
 
     const quizRes = await pool.query('SELECT * FROM quizzes WHERE id=$1', [quizId]);
     const quiz = quizRes.rows[0];
@@ -117,15 +107,7 @@ app.get('/api/quizzes/:id', authenticate, async (req, res) => {
     }
 
     let qRes;
-    if (topicId && difficulty && difficulty !== 'All') {
-      qRes = await pool.query(
-        `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option
-         FROM questions
-         WHERE quiz_id=$1 AND topic_id=$2 AND difficulty=$3
-         ORDER BY RANDOM() LIMIT 10`,
-        [quizId, topicId, difficulty]
-      );
-    } else if (topicId) {
+    if (topicId) {
       qRes = await pool.query(
         `SELECT id, question_text, option_a, option_b, option_c, option_d, correct_option
          FROM questions
@@ -144,9 +126,7 @@ app.get('/api/quizzes/:id', authenticate, async (req, res) => {
     }
 
     if (qRes.rows.length === 0) {
-      return res.status(404).json({
-        error: `No questions found for ${topic} (${difficulty})`,
-      });
+      return res.status(404).json({ error: `No questions found for topic ${topic}` });
     }
 
     res.json({
@@ -159,16 +139,12 @@ app.get('/api/quizzes/:id', authenticate, async (req, res) => {
   }
 });
 
-// ================= 5. SUBMIT QUIZ (DB EVALUATION) =================
+// ================= 5. SUBMIT QUIZ =================
 app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
   try {
     const { answers = {} } = req.body;
-    const userId = req.user.id;
-
     const questionIds = Object.keys(answers).map(Number).filter(Boolean);
-    if (questionIds.length === 0) {
-      return res.status(400).json({ error: 'No answers submitted' });
-    }
+    if (questionIds.length === 0) return res.status(400).json({ error: 'No answers submitted' });
 
     const qRes = await pool.query(
       'SELECT id, correct_option FROM questions WHERE id = ANY($1::int[])',
@@ -177,7 +153,6 @@ app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
 
     let score = 0;
     const review = [];
-
     qRes.rows.forEach((q) => {
       const ua = answers[q.id] || null;
       const ok = ua === q.correct_option;
@@ -196,12 +171,11 @@ app.post('/api/quizzes/:id/submit', authenticate, async (req, res) => {
     const attempt = await pool.query(
       `INSERT INTO attempts (user_id,quiz_id,score,total_questions,percentage)
        VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [userId, req.params.id, score, total, percentage]
+      [req.user.id, req.params.id, score, total, percentage]
     );
 
     res.json({ result: attempt.rows[0], score, total, percentage, review });
   } catch (err) {
-    console.error('SUBMIT ERROR:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -218,34 +192,6 @@ app.get('/api/leaderboard', async (_, res) => {
       ORDER BY a.percentage DESC LIMIT 20
     `);
     res.json(r.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ================= 7. ADMIN BULK UPLOAD =================
-app.post('/api/admin/questions/bulk', authenticate, isAdmin, async (req, res) => {
-  try {
-    const { questions } = req.body;
-    for (const q of questions) {
-      await pool.query(
-        `INSERT INTO questions
-         (quiz_id, topic_id, difficulty, question_text, option_a, option_b, option_c, option_d, correct_option)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [
-          q.quiz_id,
-          q.topic_id,
-          q.difficulty,
-          q.question_text,
-          q.option_a,
-          q.option_b,
-          q.option_c,
-          q.option_d,
-          q.correct_option,
-        ]
-      );
-    }
-    res.json({ message: `${questions.length} questions uploaded` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
