@@ -537,7 +537,7 @@ export default function App() {
           >
             <ArrowLeft size={18} /> Back to Quiz Types
           </button>
-          <h2 className="text-xl font-bold mb-6">📜 My Quiz History</h2>
+          <h2 className="text-xl font-bold mb-6">My Quiz History</h2>
           {historyList.length === 0 && (
             <p className="text-slate-500">No attempts yet.</p>
           )}
@@ -569,7 +569,7 @@ export default function App() {
           >
             <ArrowLeft size={18} /> Back to Quiz Types
           </button>
-          <h2 className="text-xl font-bold mb-6">🏆 Leaderboard</h2>
+          <h2 className="text-xl font-bold mb-6">Leaderboard</h2>
           {leaderboard.map((r, i) => (
             <div key={i} className="flex justify-between p-3 border-b">
               <span>#{i + 1} {r.name} — {r.quiz_title}</span>
